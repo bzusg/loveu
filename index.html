@@ -373,7 +373,8 @@
         }
 
         function renderSingleMsg(m) {
-            const win = document.getElementById('chat-window'); const row = document.createElement('div');
+            const win = document.getElementById('chat-window'); 
+            const row = document.createElement('div');
             row.className = `msg-row ${m.type==='self'?'row-self self':'other'}`;
             const avatarImg = m.type === 'self' ? appState.selfAvatar : currentChat.avatar;
             const av = `<div class="mini-avatar" style="background-image:url(${avatarImg})"></div>`;
@@ -382,11 +383,17 @@
             const timeStr = date.getHours().toString().padStart(2, '0') + ':' + date.getMinutes().toString().padStart(2, '0');
             const timeSpan = `<span class="msg-time">${timeStr}</span>`;
             
-            // 为了防止转义，把需要引用的纯文本提取出来传给 onclick
-            const rawText = m.text.replace(/'/g, "\\'"); 
+            // 生成气泡
+            row.innerHTML = m.type==='self' ? `<div class="bubble"><span>${m.text}</span>${timeSpan}</div>${av}` : `${av}<div class="bubble"><span>${m.text}</span>${timeSpan}</div>`;
             
-            row.innerHTML = m.type==='self' ? `<div class="bubble" onclick="setQuote('${rawText}')"><span>${m.text}</span>${timeSpan}</div>${av}` : `${av}<div class="bubble" onclick="setQuote('${rawText}')"><span>${m.text}</span>${timeSpan}</div>`;
-            win.appendChild(row); scrollToBottom();
+            // 🌟 终极修复：用最安全的方式给气泡绑定点击事件！这样再多特殊符号都不会报错啦！
+            const bubbleNode = row.querySelector('.bubble');
+            bubbleNode.onclick = function() {
+                setQuote(m.text);
+            };
+            
+            win.appendChild(row); 
+            scrollToBottom();
         }
 
         function autoReply(isUnprompted = false) {

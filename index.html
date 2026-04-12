@@ -212,8 +212,8 @@
         let currentChat = null; 
         let isTyping = false; 
         let ignoredCount = 0; 
-        let currentQuote = ''; // 保存当前引用的文本
-        let dropTimer = null; // 不定时回复的定时器
+        let currentQuote = ''; 
+        let dropTimer = null; 
 
         const statuses = ["忙碌", "睡觉", "吃饭", "想你", "发呆"];
         function changeStatus() {
@@ -223,16 +223,23 @@
             setTimeout(changeStatus, Math.floor(Math.random() * 5 + 3) * 60000);
         }
 
-        // --- 核心新增：不定时随机回复功能 ---
         function startDropTimer() {
             if (dropTimer) clearInterval(dropTimer);
             dropTimer = setInterval(() => {
                 if (isTyping || !currentChat.words.length || document.visibilityState === 'hidden') return;
-                // 每隔 1 分钟检测一次，有 10% 的概率主动给你发消息
                 if (Math.random() < 0.10) {
                     autoReply(true); 
                 }
             }, 60000); 
+        }
+
+        // === 补丁1：增强版安全存储 ===
+        function safeSave() { 
+            try { 
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); 
+            } catch(e) {
+                alert("存储失败，可能空间不足，建议立即备份！");
+            } 
         }
 
         function init() {
@@ -247,11 +254,7 @@
             currentChat = appState.chats[appState.activeId];
             
             applyUI(); renderChat(); changeStatus(); checkLetterReply(); 
-            startDropTimer(); // 启动惊喜掉落定时器
-        }
-
-        function save() { 
-            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch(e) {} 
+            startDropTimer(); 
         }
 
         function exportData() {
@@ -278,7 +281,7 @@
                             appState.activeId = Object.keys(appState.chats)[0]; 
                         }
                         currentChat = appState.chats[appState.activeId];
-                        save(); applyUI(); renderChat(); 
+                        safeSave(); applyUI(); renderChat(); 
                         alert("✨ 记忆恢复成功！");
                     } else { alert("❌ 这个备份文件格式不对哦..."); }
                 } catch(err) { alert("❌ 读取失败，请确认是之前的备份文件！"); }
@@ -309,6 +312,14 @@
             isTyping = false;
         }
 
+        // === 补丁2：缺失的渲染历史消息函数 ===
+        function renderChat() {
+            const win = document.getElementById('chat-window');
+            win.innerHTML = '';
+            const msgs = currentChat.messages || [];
+            msgs.forEach(msg => renderSingleMsg(msg));
+        }
+
         function renderContactList() {
             const container = document.getElementById('contact-list-container');
             let html = '';
@@ -323,17 +334,11 @@
             container.innerHTML = html;
         }
 
-        function updateNetease(code) { currentChat.neteaseCode = code; save(); applyUI(); }
+        function updateNetease(code) { currentChat.neteaseCode = code; safeSave(); applyUI(); }
         function toggleMusic() { 
-            // 核心修复：让代码去网易云的输入框 (neteaseCode) 里找链接！
             if (currentChat.neteaseCode && currentChat.neteaseCode.trim() !== '') { 
-                // 直接拿你填进去的网易云链接
                 const link = currentChat.neteaseCode.trim(); 
-                
-                // 给个贴心的小提示
                 alert("正在为你唤起网易云音乐...\n去 APP 里点一下播放，然后切回来就可以啦！🎵");
-                
-                // 唤起网易云 APP！
                 window.open(link, '_blank'); 
             } else { 
                 alert("抽屉空空如也！请先在【设置】的音乐框里，直接粘贴网易云的分享链接哦！"); 
@@ -344,25 +349,21 @@
             let speed = parseInt(val); 
             if(isNaN(speed) || speed < 0) speed = 5; 
             currentChat.replySpeed = speed; 
-            save(); 
+            safeSave(); 
         }
 
         function batchAddWords() {
             const lines = document.getElementById('batch-word-input').value.split('\n');
             lines.forEach(line => { if (line.trim()) currentChat.words.push(line.trim()); });
-            document.getElementById('batch-word-input').value = ''; save(); renderWordList();
+            document.getElementById('batch-word-input').value = ''; safeSave(); renderWordList();
         }
         function renderWordList() { 
-            document.getElementById('word-list').innerHTML = currentChat.words.map((w, i) => `<div style="padding:8px; border-bottom:1px dashed #eee; font-size:13px">${w} <span style="color:#ffb6c1; cursor:pointer; float:right;" onclick="currentChat.words.splice(${i},1);save();renderWordList()">删</span></div>`).join(''); 
+            document.getElementById('word-list').innerHTML = currentChat.words.map((w, i) => `<div style="padding:8px; border-bottom:1px dashed #eee; font-size:13px">${w} <span style="color:#ffb6c1; cursor:pointer; float:right;" onclick="currentChat.words.splice(${i},1);safeSave();renderWordList()">删</span></div>`).join(''); 
         }
 
-        // --- 核心新增：消息引用功能 ---
         function setQuote(text) {
-            // 去掉可能的 HTML 标签，只保留纯文本
             let plainText = text.replace(/<[^>]+>/g, '');
-            // 如果文本太长截取一下
             if (plainText.length > 20) plainText = plainText.substring(0, 20) + '...';
-            
             currentQuote = plainText;
             document.getElementById('quote-text').innerText = `🔗 引用: ${currentQuote}`;
             document.getElementById('quote-preview').style.display = 'flex';
@@ -374,14 +375,13 @@
 
         function sendMsg(text, type='self') {
             let finalMsg = text;
-            // 如果是自己发的消息，且存在引用内容，则打包在一起
             if (type === 'self' && currentQuote) {
                 finalMsg = `<div class="quote-block">引用: ${currentQuote}</div>${text}`;
-                cancelQuote(); // 发送完清空引用
+                cancelQuote();
             }
 
             const msg = { text: finalMsg, type, id: Date.now() };
-            currentChat.messages.push(msg); renderSingleMsg(msg); save();
+            currentChat.messages.push(msg); renderSingleMsg(msg); safeSave();
         }
 
         function renderSingleMsg(m) {
@@ -395,10 +395,8 @@
             const timeStr = date.getHours().toString().padStart(2, '0') + ':' + date.getMinutes().toString().padStart(2, '0');
             const timeSpan = `<span class="msg-time">${timeStr}</span>`;
             
-            // 生成气泡
             row.innerHTML = m.type==='self' ? `<div class="bubble"><span>${m.text}</span>${timeSpan}</div>${av}` : `${av}<div class="bubble"><span>${m.text}</span>${timeSpan}</div>`;
             
-            // 🌟 终极修复：用最安全的方式给气泡绑定点击事件！这样再多特殊符号都不会报错啦！
             const bubbleNode = row.querySelector('.bubble');
             bubbleNode.onclick = function() {
                 setQuote(m.text);
@@ -413,7 +411,6 @@
             isTyping = true;
             document.getElementById('ai-status').innerText = "[正在输入...]";
             
-            // 如果是不定时掉落，思考时间变短（模拟突然想到你）
             const speedMs = isUnprompted ? 2000 : (currentChat.replySpeed || 5) * 1000;
 
             setTimeout(() => {
@@ -445,9 +442,9 @@
         }
 
         function scrollToBottom() { const c = document.getElementById('chat-window'); setTimeout(() => { c.scrollTo({ top: c.scrollHeight + 200, behavior: 'smooth' }); }, 50); }
-        function editPartnerName() { const n = prompt("名字：", currentChat.name); if(n) { currentChat.name = n.trim(); applyUI(); save(); } }
-        function updateDate(d) { currentChat.startDate = d; save(); applyUI(); }
-        function updateWallpaperUrl(url) { currentChat.wallpaper = url; applyUI(); save(); }
+        function editPartnerName() { const n = prompt("名字：", currentChat.name); if(n) { currentChat.name = n.trim(); applyUI(); safeSave(); } }
+        function updateDate(d) { currentChat.startDate = d; safeSave(); applyUI(); }
+        function updateWallpaperUrl(url) { currentChat.wallpaper = url; applyUI(); safeSave(); }
 
         function triggerAvatarChange(t) { window.avT = t; document.getElementById('avatar-file').click(); }
         document.getElementById('avatar-file').onchange = function(e) {
@@ -455,7 +452,7 @@
                 const reader = new FileReader();
                 reader.onload = function(evt) {
                     if(window.avT === 'self') appState.selfAvatar = evt.target.result; else currentChat.avatar = evt.target.result;
-                    save(); applyUI(); renderChat();
+                    safeSave(); applyUI(); renderChat();
                 };
                 reader.readAsDataURL(e.target.files[0]);
             }
@@ -519,10 +516,8 @@
         };
         msgInput.onkeypress = (e) => { if(e.key==='Enter') sendBtn.click(); };
 
-        // 页面切换时同步离线检测
         document.addEventListener("visibilitychange", () => {
             if (document.visibilityState === 'visible' && !isTyping && currentChat.words.length > 0) {
-                // 如果页面从后台切回来，有 20% 概率触发他的消息（就像你刚打开手机他就发来信息一样）
                 if (Math.random() < 0.2) autoReply(true);
             }
         });
